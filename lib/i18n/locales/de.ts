@@ -99,6 +99,11 @@ export const de = {
     sleepContextWakeManner: 'Aufgewacht',
     sleepContextWakeMood: 'Stimmung beim Wecken',
     sleepContextDone: 'Speichern',
+    pendingContextTitle: 'Notizen zum letzten Schlaf?',
+    pendingContextBody:
+      'Beendet über Widget oder Watch. Optionale Einschlaf- und Aufwachdetails helfen in der Historie.',
+    pendingContextAdd: 'Notizen hinzufügen',
+    pendingContextSkip: 'Nicht jetzt',
     ageLabel: '{{age}}',
   },
   sleepOnset: {
@@ -573,6 +578,16 @@ export const de = {
   settings: {
     title: 'Einstellungen',
     subtitle: 'Sprache, Updates, Cloud-Sync und Daten',
+    sleepPromptsTitle: 'Schlaf-Abfragen',
+    sleepPromptsHint:
+      'Optionale Notizen nach dem Ende. Widget und Watch bleiben Ein-Tipp — Abfragen nur in der App.',
+    askSleepContext: 'Nach dem Beenden fragen, wie der Schlaf war (in der App)',
+    askNapExtension: 'Fragen, wie das Nickerchen endete (Verlängerung)',
+    promptPendingSleepContext: 'Erinnern nach Beenden über Widget oder Watch',
+    homeDisplayTitle: 'Startbildschirm',
+    showDayContextChips: 'Tages-Kontext-Tags',
+    showCalmNudges: 'Ruhefenster-Hinweise',
+    showSleepPrediction: 'Nächste-Schlaf-Vorhersage (Home + Widget)',
   },
   legal: {
     sectionTitle: 'Rechtliches & Support',

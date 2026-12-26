@@ -111,6 +111,12 @@ const TABLES = [
     hint: 'schema.sql (or 0017_latest_preview_build.sql)',
     optional: true,
   },
+  {
+    name: 'household_push_tokens',
+    select: 'user_id,token,platform,updated_at',
+    hint: 'schema.sql (or 0026_household_push_tokens.sql)',
+    optional: true,
+  },
 ];
 
 async function rest(path, { method = 'GET', body } = {}) {
@@ -185,6 +191,39 @@ async function checkJoinRpc() {
   return { ok: false, detail: message, hint: '0014_join_household_by_invite.sql' };
 }
 
+async function checkPartnerPushRpc() {
+  const { ok, status, json, text } = await rest('rpc/household_partner_push_tokens', {
+    method: 'POST',
+    body: { p_household_id: '00000000-0000-0000-0000-000000000000' },
+  });
+  const message = json?.message || json?.error || text || `HTTP ${status}`;
+
+  if (/Could not find the function|PGRST202/i.test(message)) {
+    return {
+      ok: false,
+      detail: message,
+      hint: 'Run supabase/0026_household_push_tokens.sql in SQL Editor',
+    };
+  }
+  if (
+    ok ||
+    status === 200 ||
+    /Not authenticated|permission denied|JWT|null/i.test(message) ||
+    json === null ||
+    Array.isArray(json)
+  ) {
+    return { ok: true, detail: 'function exists' };
+  }
+  if (status >= 400 && status < 500 && !/Could not find/i.test(message)) {
+    return { ok: true, detail: `function exists (${message})` };
+  }
+  return {
+    ok: false,
+    detail: message,
+    hint: '0026_household_push_tokens.sql',
+  };
+}
+
 async function checkDeleteAccountRpc() {
   const { ok, status, json, text } = await rest('rpc/delete_my_account', {
     method: 'POST',
@@ -250,6 +289,16 @@ async function main() {
     if (rpc.hint) console.log(`      → ${rpc.hint}`);
   }
 
+  const partnerPushRpc = await checkPartnerPushRpc();
+  if (partnerPushRpc.ok) {
+    console.log(`  ✓ household_partner_push_tokens()  ${partnerPushRpc.detail}`);
+  } else {
+    optionalFailed += 1;
+    console.log(`  ~ household_partner_push_tokens() (optional)`);
+    console.log(`      ${partnerPushRpc.detail}`);
+    if (partnerPushRpc.hint) console.log(`      → ${partnerPushRpc.hint}`);
+  }
+
   const deleteRpc = await checkDeleteAccountRpc();
   if (deleteRpc.ok) {
     console.log(`  ✓ delete_my_account()  ${deleteRpc.detail}`);
@@ -272,7 +321,7 @@ async function main() {
   if (failed === 0) {
     const suffix =
       optionalFailed > 0
-        ? ` (${optionalFailed} optional item(s) missing — preview install pointer).`
+        ? ` (${optionalFailed} optional item(s) missing — preview pointer / partner push tokens).`
         : '';
     console.log(`All required sync tables/columns look OK.${suffix}`);
   } else {

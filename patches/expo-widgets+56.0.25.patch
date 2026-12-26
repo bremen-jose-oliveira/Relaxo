@@ -8,11 +8,11 @@ index 0000000..f76dd23
 Binary files /dev/null and b/node_modules/expo-widgets/android/.gradle/9.2.0/fileChanges/last-build.bin differ
 diff --git a/node_modules/expo-widgets/android/.gradle/9.2.0/fileHashes/fileHashes.bin b/node_modules/expo-widgets/android/.gradle/9.2.0/fileHashes/fileHashes.bin
 new file mode 100644
-index 0000000..2a3c3aa
+index 0000000..ddfa57d
 Binary files /dev/null and b/node_modules/expo-widgets/android/.gradle/9.2.0/fileHashes/fileHashes.bin differ
 diff --git a/node_modules/expo-widgets/android/.gradle/9.2.0/fileHashes/fileHashes.lock b/node_modules/expo-widgets/android/.gradle/9.2.0/fileHashes/fileHashes.lock
 new file mode 100644
-index 0000000..f722844
+index 0000000..ce59f47
 Binary files /dev/null and b/node_modules/expo-widgets/android/.gradle/9.2.0/fileHashes/fileHashes.lock differ
 diff --git a/node_modules/expo-widgets/android/.gradle/9.2.0/gc.properties b/node_modules/expo-widgets/android/.gradle/9.2.0/gc.properties
 new file mode 100644
@@ -152,7 +152,7 @@ index 0000000..91b5cc0
 +__r(0);
 \ No newline at end of file
 diff --git a/node_modules/expo-widgets/ios/Widgets/AppIntent.swift b/node_modules/expo-widgets/ios/Widgets/AppIntent.swift
-index 972fa4f..bfd8840 100644
+index 972fa4f..d44b9c8 100644
 --- a/node_modules/expo-widgets/ios/Widgets/AppIntent.swift
 +++ b/node_modules/expo-widgets/ios/Widgets/AppIntent.swift
 @@ -1,5 +1,7 @@
@@ -1010,7 +1010,7 @@ index 972fa4f..bfd8840 100644
  @available(iOS 16.0, *)
  struct WidgetUserInteraction: AppIntent {
    // title is not used for non-discoverable intents, but it is required
-@@ -53,6 +895,51 @@ struct WidgetUserInteraction: AppIntent {
+@@ -53,6 +895,52 @@ struct WidgetUserInteraction: AppIntent {
        return .result()
      }
  
@@ -1018,9 +1018,10 @@ index 972fa4f..bfd8840 100644
 +    let cloudSleepId = await RelaxoWidgetPendingQueue.tryCloudApply(target: target, source: source)
 +    let isSync = target == "sync"
 +    let enqueueId = (cloudSleepId == "__synced__" || cloudSleepId == "__sync_failed__") ? nil : cloudSleepId
-+    // Always enqueue sleep actions. Sync: enqueue only on failure so opening the app
-+    // can still run a full household pull; success already refreshed the widget.
-+    if !isSync || cloudSleepId == "__sync_failed__" {
++    // Always enqueue sleep actions. Sync always enqueues too so the host app can
++    // run a full household pull + republish rich widget props (prediction, etc.).
++    // Native tryCloudRefreshWidget still updates asleep/awake when the app is killed.
++    if !isSync || cloudSleepId == "__sync_failed__" || cloudSleepId == "__synced__" {
 +      RelaxoWidgetPendingQueue.enqueue(source: source, target: target, sleepEventId: enqueueId)
 +    }
 +
@@ -1062,7 +1063,7 @@ index 972fa4f..bfd8840 100644
      let layout = WidgetsStorage.getString(forKey: "__expo_widgets_\(source)_layout") ?? ""
      let timeline = WidgetsStorage.getArray(forKey: "__expo_widgets_\(source)_timeline")
  
-@@ -63,6 +950,27 @@ struct WidgetUserInteraction: AppIntent {
+@@ -63,6 +951,27 @@ struct WidgetUserInteraction: AppIntent {
            let props = entry["props"] as? [String: Any],
            let environmentData = environmentString?.data(using: .utf8),
            var environment = try? JSONSerialization.jsonObject(with: environmentData) as? [String: Any] else {
@@ -1090,7 +1091,7 @@ index 972fa4f..bfd8840 100644
        return .result()
      }
      environment["target"] = target
-@@ -73,21 +981,28 @@ struct WidgetUserInteraction: AppIntent {
+@@ -73,21 +982,28 @@ struct WidgetUserInteraction: AppIntent {
        newProps = result
      case .failure(let error):
        print("[ExpoWidgets] Button press evaluation failed: \(error.message)")
@@ -1121,7 +1122,7 @@ index 972fa4f..bfd8840 100644
      WidgetsEvents.shared.sendNotification(type: .userEvent, data: [
        "source": source as Any,
        "target": target as Any,
-@@ -119,6 +1034,28 @@ struct LiveActivityUserInteraction: LiveActivityIntent {
+@@ -119,6 +1035,28 @@ struct LiveActivityUserInteraction: LiveActivityIntent {
    }
  
    func perform() async throws -> some IntentResult {

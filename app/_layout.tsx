@@ -6,6 +6,8 @@ import 'react-native-reanimated';
 import { useColorScheme } from '@/components/useColorScheme';
 import { Colors } from '@/constants/Colors';
 import { installHouseholdAutoSyncHooks } from '@/lib/autoSync';
+import { installHouseholdPushSync } from '@/lib/householdPush';
+import '@/lib/householdPushTask';
 import { installHouseholdRealtimeSync } from '@/lib/realtimeSync';
 import { setupSleepLiveActivityLinking } from '@/lib/sleepLiveActivityLinking';
 import { setupSleepWidgetInteractions } from '@/lib/sleepWidgetActions';
@@ -36,6 +38,10 @@ export default function RootLayout() {
 
   useEffect(() => {
     return installHouseholdRealtimeSync();
+  }, []);
+
+  useEffect(() => {
+    return installHouseholdPushSync();
   }, []);
 
   useEffect(() => {

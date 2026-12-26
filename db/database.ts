@@ -1,6 +1,7 @@
 import { getDb, schema } from "@/db/client";
 import { shouldRemoveChoreOnComplete } from "@/lib/choreRecurrence";
 import { newId } from "@/lib/newId";
+import type { ProductPrefs } from "@/lib/productPrefs";
 import type {
   AppLocale,
   Baby,
@@ -1102,6 +1103,85 @@ export async function setOnboardingCompleted(done: boolean): Promise<void> {
     });
 }
 
+function rowToProductPrefs(row: Partial<typeof appSettings.$inferSelect> | undefined): ProductPrefs {
+  return {
+    askSleepContext: Number(row?.askSleepContext ?? 1) === 1,
+    askNapExtension: Number(row?.askNapExtension ?? 1) === 1,
+    promptPendingSleepContext: Number(row?.promptPendingSleepContext ?? 1) === 1,
+    showDayContextChips: Number(row?.showDayContextChips ?? 1) === 1,
+    showCalmNudges: Number(row?.showCalmNudges ?? 1) === 1,
+    showSleepPrediction: Number(row?.showSleepPrediction ?? 1) === 1,
+  };
+}
+
+export async function getProductPrefs(): Promise<ProductPrefs> {
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.id, DEFAULT_SETTINGS_ID))
+    .limit(1);
+  return rowToProductPrefs(rows[0]);
+}
+
+export async function setProductPrefs(prefs: Partial<ProductPrefs>): Promise<ProductPrefs> {
+  const db = await getDb();
+  const current = await getProductPrefs();
+  const next: ProductPrefs = { ...current, ...prefs };
+  await db
+    .insert(appSettings)
+    .values({
+      id: DEFAULT_SETTINGS_ID,
+      locale: "system",
+      askSleepContext: next.askSleepContext ? 1 : 0,
+      askNapExtension: next.askNapExtension ? 1 : 0,
+      promptPendingSleepContext: next.promptPendingSleepContext ? 1 : 0,
+      showDayContextChips: next.showDayContextChips ? 1 : 0,
+      showCalmNudges: next.showCalmNudges ? 1 : 0,
+      showSleepPrediction: next.showSleepPrediction ? 1 : 0,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.id,
+      set: {
+        askSleepContext: next.askSleepContext ? 1 : 0,
+        askNapExtension: next.askNapExtension ? 1 : 0,
+        promptPendingSleepContext: next.promptPendingSleepContext ? 1 : 0,
+        showDayContextChips: next.showDayContextChips ? 1 : 0,
+        showCalmNudges: next.showCalmNudges ? 1 : 0,
+        showSleepPrediction: next.showSleepPrediction ? 1 : 0,
+      },
+    });
+  return next;
+}
+
+export async function getPendingSleepContextEventId(): Promise<string | null> {
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.id, DEFAULT_SETTINGS_ID))
+    .limit(1);
+  const id = rows[0]?.pendingSleepContextEventId;
+  return id && id.length > 0 ? id : null;
+}
+
+export async function setPendingSleepContextEventId(
+  eventId: string | null
+): Promise<void> {
+  const db = await getDb();
+  await db
+    .insert(appSettings)
+    .values({
+      id: DEFAULT_SETTINGS_ID,
+      locale: "system",
+      pendingSleepContextEventId: eventId,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.id,
+      set: { pendingSleepContextEventId: eventId },
+    });
+}
+
 /** Wipe all local care data and reset settings (keeps DB file + schema). */
 export async function wipeAllLocalCareData(): Promise<void> {
   const db = await getDb();
@@ -1126,6 +1206,13 @@ export async function wipeAllLocalCareData(): Promise<void> {
     locale: "system",
     activeBabyId: null,
     onboardingCompleted: 1,
+    askSleepContext: 1,
+    askNapExtension: 1,
+    promptPendingSleepContext: 1,
+    showDayContextChips: 1,
+    showCalmNudges: 1,
+    showSleepPrediction: 1,
+    pendingSleepContextEventId: null,
   });
   await db.insert(syncState).values({
     id: "default",

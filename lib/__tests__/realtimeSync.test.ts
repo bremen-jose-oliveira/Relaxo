@@ -2,6 +2,14 @@ jest.mock('@/lib/autoSync', () => ({
   scheduleHouseholdPullSync: jest.fn(),
 }));
 
+jest.mock('@/lib/sync', () => ({
+  applyHouseholdRealtimeChange: jest.fn(async () => ({ applied: 0, needsHeal: false })),
+}));
+
+jest.mock('@/lib/householdUiRefresh', () => ({
+  refreshHouseholdUiFromLocal: jest.fn(async () => {}),
+}));
+
 jest.mock('@/lib/supabase', () => ({
   getSupabase: jest.fn(() => null),
 }));

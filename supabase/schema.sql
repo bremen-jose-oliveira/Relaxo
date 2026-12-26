@@ -30,6 +30,18 @@ create table if not exists public.household_members (
 
 create index if not exists idx_household_members_user on public.household_members (user_id);
 
+-- Expo push tokens for silent partner wake (see 0026_household_push_tokens.sql).
+create table if not exists public.household_push_tokens (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  token text not null,
+  platform text,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, token)
+);
+
+create index if not exists idx_household_push_tokens_user
+  on public.household_push_tokens (user_id);
+
 -- Helper: households the current user belongs to
 create or replace function public.user_household_ids()
 returns setof uuid
@@ -247,6 +259,7 @@ create trigger on_auth_user_created
 alter table public.profiles enable row level security;
 alter table public.households enable row level security;
 alter table public.household_members enable row level security;
+alter table public.household_push_tokens enable row level security;
 alter table public.babies enable row level security;
 alter table public.sleep_events enable row level security;
 alter table public.sleep_pauses enable row level security;
@@ -279,6 +292,10 @@ create policy "members_insert_self" on public.household_members
   for insert with check (user_id = auth.uid());
 create policy "members_delete_self" on public.household_members
   for delete using (user_id = auth.uid());
+
+create policy "household_push_tokens_own" on public.household_push_tokens
+  for all using (user_id = auth.uid())
+  with check (user_id = auth.uid());
 
 -- Data tables: household members can read/write
 create policy "babies_all" on public.babies
@@ -488,5 +505,25 @@ $$;
 
 revoke all on function public.delete_my_account() from public;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- Partner silent-wake tokens (see 0026_household_push_tokens.sql).
+create or replace function public.household_partner_push_tokens(p_household_id uuid)
+returns table (token text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select t.token
+  from public.household_push_tokens t
+  inner join public.household_members m
+    on m.user_id = t.user_id
+  where m.household_id = p_household_id
+    and t.user_id <> auth.uid()
+    and p_household_id in (select public.user_household_ids());
+$$;
+
+revoke all on function public.household_partner_push_tokens(uuid) from public;
+grant execute on function public.household_partner_push_tokens(uuid) to authenticated;
 
 notify pgrst, 'reload schema';

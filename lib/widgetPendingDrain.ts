@@ -169,14 +169,17 @@ async function applyRemoteEndedSleep(sleepEventId: string): Promise<boolean> {
   const store = useAppStore.getState();
 
   if (local && local.endTime == null) {
-    await updateSleepEvent({ ...local, endTime: new Date().toISOString() });
+    const endTime = new Date().toISOString();
+    await updateSleepEvent({ ...local, endTime });
     await store.refreshEvents();
     const { flushHouseholdAutoSyncNow } = await import('@/lib/autoSync');
     await flushHouseholdAutoSyncNow();
+    await useAppStore.getState().markPendingSleepContextFromExternalEnd(sleepEventId);
     return true;
   }
 
   // Fall back to ending whatever is open locally.
   const ended = await store.endSleep();
+  await useAppStore.getState().markPendingSleepContextFromExternalEnd(ended?.id ?? null);
   return ended != null;
 }

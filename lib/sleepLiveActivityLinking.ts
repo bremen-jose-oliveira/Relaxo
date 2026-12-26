@@ -46,7 +46,8 @@ async function handleSleepDeepLink(url: string): Promise<void> {
   await waitForAuthReady();
 
   if (action === 'end') {
-    await useAppStore.getState().endSleep();
+    const ended = await useAppStore.getState().endSleep();
+    await useAppStore.getState().markPendingSleepContextFromExternalEnd(ended?.id ?? null);
     return;
   }
   if (action === 'pause') {

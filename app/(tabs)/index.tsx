@@ -54,21 +54,30 @@ import { useRouter } from 'expo-router';
 import type {
   DayContextTag,
   NapExtension,
+  SleepEvent,
 } from '@/types';
 import type { SleepContextSelection } from '@/components/SleepContextSheet';
 import { useAuthStore } from '@/store/useAuthStore';
+import {
+  sleepEventNeedsContext,
+  sleepEventNeedsExtension,
+} from '@/lib/productPrefs';
 
 export default function HomeScreen() {
   const scheme = useColorScheme() ?? 'light';
   const colors = Colors[scheme];
   const locale = useAppStore((s) => s.locale);
   const t = useTranslation(locale);
+
   const resolvedLang = resolveLocale(locale);
 
   const initialize = useAppStore((s) => s.initialize);
   const isInitialized = useAppStore((s) => s.isInitialized);
   const isLoading = useAppStore((s) => s.isLoading);
   const prediction = useAppStore((s) => s.prediction);
+  const productPrefs = useAppStore((s) => s.productPrefs);
+  const pendingSleepContextEventId = useAppStore((s) => s.pendingSleepContextEventId);
+  const setPendingSleepContextEventId = useAppStore((s) => s.setPendingSleepContextEventId);
   const startSleep = useAppStore((s) => s.startSleep);
   const endSleep = useAppStore((s) => s.endSleep);
   const setSleepExtension = useAppStore((s) => s.setSleepExtension);
@@ -134,33 +143,73 @@ export default function HomeScreen() {
     wakeReadiness,
   });
 
-  const showCalmNudge = shouldSuggestCalmWindow({
-    tags: todayTags,
-    wakeReadiness,
-    easilyOverstimulated: baby?.easilyOverstimulated,
-    asleep: ongoing != null,
-  });
+  const showCalmNudge =
+    productPrefs.showCalmNudges &&
+    shouldSuggestCalmWindow({
+      tags: todayTags,
+      wakeReadiness,
+      easilyOverstimulated: baby?.easilyOverstimulated,
+      asleep: ongoing != null,
+    });
 
   const dayContextLabels = formatDayContextLabelList(todayTags, (tag) =>
     t(`dayTags.${tag}`)
   );
 
+  const pendingContextEvent = useMemo(() => {
+    if (!pendingSleepContextEventId || !productPrefs.promptPendingSleepContext) {
+      return null;
+    }
+    const event = events.find((e) => e.id === pendingSleepContextEventId);
+    if (!event || event.endTime == null) return null;
+    const needsContext =
+      productPrefs.askSleepContext && sleepEventNeedsContext(event);
+    const needsExtension =
+      productPrefs.askNapExtension && sleepEventNeedsExtension(event);
+    if (!needsContext && !needsExtension) return null;
+    return event;
+  }, [
+    pendingSleepContextEventId,
+    productPrefs,
+    events,
+  ]);
+
   const ageLabel = baby ? formatBabyAge(baby.birthDate, now, resolvedLang) : '';
+
+  const openPostEndPrompts = (ended: SleepEvent) => {
+    const askContext =
+      productPrefs.askSleepContext && sleepEventNeedsContext(ended);
+    const askExtension =
+      productPrefs.askNapExtension && sleepEventNeedsExtension(ended);
+    if (askContext) {
+      setPendingExtensionAfterContext(askExtension);
+      setContextEventId(ended.id);
+      return;
+    }
+    if (askExtension) {
+      setExtensionEventId(ended.id);
+    }
+  };
 
   const handleEndSleep = async () => {
     const ended = await endSleep();
     if (!ended) return;
-    setPendingExtensionAfterContext(ended.type === 'nap');
-    setContextEventId(ended.id);
+    // In-app end: prompt immediately (no pending banner).
+    await setPendingSleepContextEventId(null);
+    openPostEndPrompts(ended);
   };
 
-  const finishContextFlow = () => {
+  const finishContextFlow = async () => {
     const id = contextEventId;
     const showExtension = pendingExtensionAfterContext;
     setContextEventId(null);
     setPendingExtensionAfterContext(false);
     if (showExtension && id) {
       setExtensionEventId(id);
+      return;
+    }
+    if (id && pendingSleepContextEventId === id) {
+      await setPendingSleepContextEventId(null);
     }
   };
 
@@ -168,15 +217,49 @@ export default function HomeScreen() {
     if (contextEventId) {
       await setSleepContext(contextEventId, selection);
     }
-    finishContextFlow();
+    await finishContextFlow();
   };
 
   const handleExtensionSelect = async (extension: NapExtension) => {
     if (extensionEventId) {
       await setSleepExtension(extensionEventId, extension);
+      if (pendingSleepContextEventId === extensionEventId) {
+        await setPendingSleepContextEventId(null);
+      }
     }
     setExtensionEventId(null);
   };
+
+  const handlePendingAdd = () => {
+    if (!pendingContextEvent) return;
+    openPostEndPrompts(pendingContextEvent);
+  };
+
+  const handlePendingSkip = async () => {
+    await setPendingSleepContextEventId(null);
+  };
+
+  // Clear stale pending ids (already annotated or missing).
+  useEffect(() => {
+    if (!pendingSleepContextEventId) return;
+    const event = events.find((e) => e.id === pendingSleepContextEventId);
+    if (!event) {
+      void setPendingSleepContextEventId(null);
+      return;
+    }
+    const needsContext =
+      productPrefs.askSleepContext && sleepEventNeedsContext(event);
+    const needsExtension =
+      productPrefs.askNapExtension && sleepEventNeedsExtension(event);
+    if (!needsContext && !needsExtension) {
+      void setPendingSleepContextEventId(null);
+    }
+  }, [
+    pendingSleepContextEventId,
+    events,
+    productPrefs,
+    setPendingSleepContextEventId,
+  ]);
 
   if (!isInitialized || isLoading) {
     return (
@@ -301,7 +384,10 @@ export default function HomeScreen() {
               </View>
             ) : null}
 
-            {prediction && !ongoing && !ongoingFeed && (
+            {prediction &&
+              productPrefs.showSleepPrediction &&
+              !ongoing &&
+              !ongoingFeed && (
               <Card style={styles.heroCard}>
                 <Text style={[styles.predictionLabel, { color: colors.textSecondary }]}>
                   {t('home.predicted', { slot: prediction.slotLabel })}
@@ -398,6 +484,28 @@ export default function HomeScreen() {
             </View>
           )}
 
+          {pendingContextEvent && !ongoing && !contextEventId && !extensionEventId ? (
+            <Card style={styles.contextCard}>
+              <Text style={[styles.contextTitle, { color: colors.text }]}>
+                {t('home.pendingContextTitle')}
+              </Text>
+              <Text style={[styles.contextHint, { color: colors.textSecondary }]}>
+                {t('home.pendingContextBody')}
+              </Text>
+              <BigButton
+                title={t('home.pendingContextAdd')}
+                onPress={handlePendingAdd}
+                style={{ marginBottom: spacing.sm }}
+              />
+              <BigButton
+                title={t('home.pendingContextSkip')}
+                variant="secondary"
+                onPress={() => void handlePendingSkip()}
+              />
+            </Card>
+          ) : null}
+
+          {productPrefs.showDayContextChips ? (
           <Card style={styles.contextCard}>
             <Text style={[styles.contextTitle, { color: colors.text }]}>
               {t('home.dayContextTitle')}
@@ -414,6 +522,7 @@ export default function HomeScreen() {
               t={t}
             />
           </Card>
+          ) : null}
         </View>
 
         <View style={[styles.insightWrap, { borderTopColor: colors.border }]}>

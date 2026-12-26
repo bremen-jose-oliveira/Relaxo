@@ -154,6 +154,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
+    const { unregisterHouseholdPushToken } = await import('@/lib/householdPush');
+    await unregisterHouseholdPushToken();
     await authSignOut();
     await disconnectCloudSync();
     set({
@@ -192,6 +194,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       } else {
         set({ lastSyncError: null });
         await get().refreshSyncMeta();
+        if ((result.pushed ?? 0) > 0) {
+          const { notifyHouseholdChanged } = await import('@/lib/householdPush');
+          void notifyHouseholdChanged(result.householdId);
+        }
       }
       return result;
     } finally {
@@ -216,6 +222,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         return { ok: false, error: msg };
       }
       await get().refreshSyncMeta();
+      if ((sync.pushed ?? 0) > 0) {
+        const { notifyHouseholdChanged } = await import('@/lib/householdPush');
+        void notifyHouseholdChanged(sync.householdId);
+      }
       return { ok: true };
     } finally {
       set({ isSyncing: false });

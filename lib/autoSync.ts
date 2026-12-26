@@ -146,19 +146,8 @@ async function flushHouseholdAutoSync(): Promise<void> {
     if (result.ok) {
       pending = false;
       pullRequested = false;
-      const { useAppStore } = await import('@/store/useAppStore');
-      const { getAllBabies } = await import('@/db/database');
-      const store = useAppStore.getState();
-      const babies = await getAllBabies();
-      const activeStillThere =
-        store.activeBabyId && babies.some((b) => b.id === store.activeBabyId);
-      useAppStore.setState({ babies });
-      if (!activeStillThere && babies[0]) {
-        await store.setActiveBaby(babies[0].id);
-      } else {
-        await store.refreshEvents();
-        await store.refreshChores();
-      }
+      const { refreshHouseholdUiFromLocal } = await import('@/lib/householdUiRefresh');
+      await refreshHouseholdUiFromLocal();
     } else if (wasPull && !pending) {
       // Interval will ask again; don't sticky-loop failed pulls.
       pullRequested = false;

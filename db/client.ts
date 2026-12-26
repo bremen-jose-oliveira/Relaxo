@@ -3,6 +3,7 @@ import { drizzle, type ExpoSQLiteDatabase } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import migrations from '@/drizzle/migrations';
 import * as schema from '@/db/schema';
+import { ensureAppSettingsColumns } from '@/db/ensureSchema';
 
 const DB_NAME = 'relaxo.db';
 
@@ -23,6 +24,8 @@ export async function getDb(): Promise<RelaxoDatabase> {
         await expoDb.execAsync('PRAGMA foreign_keys = ON;');
         const drizzleDb = drizzle(expoDb, { schema });
         await migrate(drizzleDb, migrations);
+        // Heal columns if an older multi-ALTER migration only applied the first statement.
+        await ensureAppSettingsColumns(expoDb);
         db = drizzleDb;
         return drizzleDb;
       } catch (err) {

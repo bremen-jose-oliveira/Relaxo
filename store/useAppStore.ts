@@ -3,6 +3,10 @@ import { newId } from '@/lib/newId';
 import type { Baby, BathEvent, ChoreRecurrence, DailyChore, DayContextTag, DayContextTagEvent, DiaperEvent, FeedingEvent, NapExtension, SleepEvent, SleepOnsetMethod, SleepPause, SleepPlace, SleepSettleAid, SleepSettleQuality, SleepWakeManner, SleepWakeMood, WakeEvent, AppLocale } from '@/types';
 import { deriveOnsetMethodFromSettle } from '@/lib/sleepSettle';
 import {
+  DEFAULT_PRODUCT_PREFS,
+  type ProductPrefs,
+} from '@/lib/productPrefs';
+import {
   bulkInsertBathEvents,
   bulkInsertDiaperEvents,
   bulkInsertFeedingEvents,
@@ -31,6 +35,10 @@ import {
   setActiveBabyId,
   getOnboardingCompleted,
   setOnboardingCompleted,
+  getProductPrefs,
+  setProductPrefs,
+  getPendingSleepContextEventId,
+  setPendingSleepContextEventId,
   deleteBaby,
   insertBathEvent,
   insertDailyChore,
@@ -93,16 +101,19 @@ function syncSleepSurfacesFromStore(state: {
   locale: AppLocale;
   babies: Baby[];
   activeBabyId: string | null;
+  productPrefs: ProductPrefs;
 }) {
   const ongoing = isCurrentlyAsleep(state.events);
   const baby = state.babies.find((b) => b.id === state.activeBabyId) ?? null;
+  const prediction =
+    state.productPrefs.showSleepPrediction ? state.prediction : null;
 
   syncSleepHomeWidget({
     ongoing,
     pauses: state.sleepPauses,
     events: state.events,
     wakes: state.wakes,
-    prediction: state.prediction,
+    prediction,
     baby,
     locale: state.locale,
     babyName: baby?.name ?? null,
@@ -136,9 +147,14 @@ type AppState = {
   isInitialized: boolean;
   locale: AppLocale;
   onboardingCompleted: boolean;
+  productPrefs: ProductPrefs;
+  pendingSleepContextEventId: string | null;
 
   initialize: () => Promise<void>;
   setOnboardingCompleted: (done: boolean) => Promise<void>;
+  setProductPrefs: (prefs: Partial<ProductPrefs>) => Promise<void>;
+  setPendingSleepContextEventId: (eventId: string | null) => Promise<void>;
+  markPendingSleepContextFromExternalEnd: (eventId: string | null) => Promise<void>;
   wipeLocalData: () => Promise<void>;
   setActiveBaby: (id: string) => Promise<void>;
   saveBaby: (baby: Omit<Baby, 'id'> & { id?: string; napGoal?: Baby['napGoal']; trackFeedingDuration?: boolean }) => Promise<Baby>;
@@ -223,15 +239,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   isInitialized: false,
   locale: 'system',
   onboardingCompleted: false,
+  productPrefs: DEFAULT_PRODUCT_PREFS,
+  pendingSleepContextEventId: null,
 
   initialize: async () => {
     await setupNotificationChannel();
-    const [babies, locale, savedActiveId, onboardingCompleted] = await Promise.all([
-      getAllBabies(),
-      getAppLocale(),
-      getActiveBabyId(),
-      getOnboardingCompleted(),
-    ]);
+    const [babies, locale, savedActiveId, onboardingCompleted, productPrefs, pendingSleepContextEventId] =
+      await Promise.all([
+        getAllBabies(),
+        getAppLocale(),
+        getActiveBabyId(),
+        getOnboardingCompleted(),
+        getProductPrefs(),
+        getPendingSleepContextEventId(),
+      ]);
     const activeBabyId =
       (savedActiveId && babies.some((b) => b.id === savedActiveId)
         ? savedActiveId
@@ -243,6 +264,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       locale,
       activeBabyId,
       onboardingCompleted,
+      productPrefs,
+      pendingSleepContextEventId,
       isLoading: false,
       isInitialized: true,
     });
@@ -257,6 +280,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   setOnboardingCompleted: async (done) => {
     await setOnboardingCompleted(done);
     set({ onboardingCompleted: done });
+  },
+
+  setProductPrefs: async (prefs) => {
+    const next = await setProductPrefs(prefs);
+    set({ productPrefs: next });
+    syncSleepSurfacesFromStore(get());
+  },
+
+  setPendingSleepContextEventId: async (eventId) => {
+    await setPendingSleepContextEventId(eventId);
+    set({ pendingSleepContextEventId: eventId });
+  },
+
+  markPendingSleepContextFromExternalEnd: async (eventId) => {
+    if (!eventId) return;
+    const prefs = get().productPrefs;
+    if (!prefs.promptPendingSleepContext) return;
+    if (!prefs.askSleepContext && !prefs.askNapExtension) return;
+    await get().setPendingSleepContextEventId(eventId);
   },
 
   wipeLocalData: async () => {
@@ -281,6 +323,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       completedChoreIdsToday: [],
       prediction: null,
       onboardingCompleted: true,
+      productPrefs: DEFAULT_PRODUCT_PREFS,
+      pendingSleepContextEventId: null,
     });
     syncSleepLiveActivity(null);
     try {

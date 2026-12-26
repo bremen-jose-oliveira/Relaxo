@@ -20,6 +20,20 @@ export const appSettings = sqliteTable('app_settings', {
   activeBabyId: text('active_baby_id'),
   /** 0/1 — first-run onboarding finished (or skipped). */
   onboardingCompleted: integer('onboarding_completed').notNull().default(0),
+  /** 0/1 — after ending sleep in the app, show settle/wake context sheet. */
+  askSleepContext: integer('ask_sleep_context').notNull().default(1),
+  /** 0/1 — after ending a nap in the app, show nap-extension sheet. */
+  askNapExtension: integer('ask_nap_extension').notNull().default(1),
+  /** 0/1 — if sleep ended from widget/Watch, soft-prompt on next Home open. */
+  promptPendingSleepContext: integer('prompt_pending_sleep_context').notNull().default(1),
+  /** 0/1 — day-context chips on Home. */
+  showDayContextChips: integer('show_day_context_chips').notNull().default(1),
+  /** 0/1 — calm-window nudges on Home. */
+  showCalmNudges: integer('show_calm_nudges').notNull().default(1),
+  /** 0/1 — next-sleep prediction on Home + widget. */
+  showSleepPrediction: integer('show_sleep_prediction').notNull().default(1),
+  /** Sleep event id waiting for optional context after an external end. */
+  pendingSleepContextEventId: text('pending_sleep_context_event_id'),
 });
 
 export const sleepEvents = sqliteTable(

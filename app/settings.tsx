@@ -9,6 +9,7 @@ import {
   Pressable,
   Platform,
   Linking,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, type Href } from 'expo-router';
@@ -56,6 +57,8 @@ export default function SettingsScreen() {
 
   const setLocale = useAppStore((s) => s.setLocale);
   const locale = useAppStore((s) => s.locale);
+  const productPrefs = useAppStore((s) => s.productPrefs);
+  const setProductPrefs = useAppStore((s) => s.setProductPrefs);
   const t = useTranslation(locale);
   const importCareEvents = useAppStore((s) => s.importCareEvents);
   const initialize = useAppStore((s) => s.initialize);
@@ -548,6 +551,52 @@ export default function SettingsScreen() {
           ) : null}
         </Card>
 
+        <Card style={styles.formCard}>
+          <Text style={[styles.sectionTitle, { color: colors.text, marginBottom: spacing.sm }]}>
+            {t('settings.sleepPromptsTitle')}
+          </Text>
+          <Text style={[styles.importHint, { color: colors.textSecondary }]}>
+            {t('settings.sleepPromptsHint')}
+          </Text>
+          {(
+            [
+              ['askSleepContext', t('settings.askSleepContext')],
+              ['askNapExtension', t('settings.askNapExtension')],
+              ['promptPendingSleepContext', t('settings.promptPendingSleepContext')],
+            ] as const
+          ).map(([key, label]) => (
+            <View key={key} style={styles.prefRow}>
+              <Text style={[styles.prefLabel, { color: colors.text }]}>{label}</Text>
+              <Switch
+                value={productPrefs[key]}
+                onValueChange={(v) => void setProductPrefs({ [key]: v })}
+              />
+            </View>
+          ))}
+          <Text
+            style={[
+              styles.sectionTitle,
+              { color: colors.text, marginTop: spacing.md, marginBottom: spacing.sm },
+            ]}>
+            {t('settings.homeDisplayTitle')}
+          </Text>
+          {(
+            [
+              ['showDayContextChips', t('settings.showDayContextChips')],
+              ['showCalmNudges', t('settings.showCalmNudges')],
+              ['showSleepPrediction', t('settings.showSleepPrediction')],
+            ] as const
+          ).map(([key, label]) => (
+            <View key={key} style={styles.prefRow}>
+              <Text style={[styles.prefLabel, { color: colors.text }]}>{label}</Text>
+              <Switch
+                value={productPrefs[key]}
+                onValueChange={(v) => void setProductPrefs({ [key]: v })}
+              />
+            </View>
+          ))}
+        </Card>
+
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           {t('profile.cloudSync')}
         </Text>
@@ -836,6 +885,15 @@ const styles = StyleSheet.create({
   importHint: { fontSize: 14, lineHeight: 20, marginBottom: spacing.md },
   exportSummary: { fontSize: 13, lineHeight: 18, marginBottom: spacing.sm },
   label: { fontSize: 14, fontWeight: '500', marginBottom: spacing.xs },
+  prefRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    minHeight: touchTarget.minHeight,
+    marginBottom: spacing.sm,
+  },
+  prefLabel: { flex: 1, fontSize: 15, fontWeight: '600' },
   input: {
     fontSize: 18,
     borderWidth: 1.5,

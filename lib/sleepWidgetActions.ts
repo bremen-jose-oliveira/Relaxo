@@ -73,9 +73,11 @@ export async function applySleepWidgetAction(
     case 'start-bedtime':
       await fresh.startSleep('night');
       break;
-    case 'end':
-      await fresh.endSleep();
+    case 'end': {
+      const ended = await fresh.endSleep();
+      await useAppStore.getState().markPendingSleepContextFromExternalEnd(ended?.id ?? null);
       break;
+    }
     case 'pause':
       await fresh.pauseSleep();
       break;

@@ -82,10 +82,11 @@ node scripts/supabase-migrate.mjs
 | [`0023_sleep_settle.sql`](./0023_sleep_settle.sql) | Settle minutes / quality / aid / place |
 | [`0024_day_context_tags_partial_unique.sql`](./0024_day_context_tags_partial_unique.sql) | Live-only unique index for day tags |
 | [`0025_delete_my_account.sql`](./0025_delete_my_account.sql) | `delete_my_account()` RPC + nullable `households.created_by` (ON DELETE SET NULL) so shared-household owners can delete accounts |
+| [`0026_household_push_tokens.sql`](./0026_household_push_tokens.sql) | Device tokens + RPC for silent partner wake (SQL Editor, no CLI) |
 
 Applied versions are stored in `public.relaxo_schema_migrations`.
 
-**Tables the app syncs:** `babies`, `sleep_events`, `sleep_pauses`, `feeding_events`, `diaper_events`, `bath_events`, `wake_events`, `daily_chores`, `daily_chore_completions`, `day_context_tags` (+ auth: `households`, `household_members`, `profiles`).
+**Tables the app syncs:** `babies`, `sleep_events`, `sleep_pauses`, `feeding_events`, `diaper_events`, `bath_events`, `wake_events`, `daily_chores`, `daily_chore_completions`, `day_context_tags` (+ auth: `households`, `household_members`, `profiles`, `household_push_tokens`).
 
 Without `0014` / join RPC, a family member looking up an invite code always fails (RLS hides households until they are already a member).
 
@@ -149,7 +150,8 @@ eas update --channel preview
 - Sign in creates a **household** + **invite code**
 - **Sync now** pushes local rows, then pulls household rows
 - Partner device: Sign in → enter invite code → Sync now
-- Realtime (0022 / schema) triggers a silent pull when the partner changes data
+- Realtime (0022 / schema) applies the changed row immediately, then a quiet full pull heals
+- Silent push (0026) wakes a backgrounded partner phone when iOS allows
 
 ## Partner invite
 

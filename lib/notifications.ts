@@ -1,6 +1,8 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
+import { isHouseholdSyncPushData } from '@/lib/householdPushPayload';
+
 const NOTIFICATION_ID = 'relaxo-next-sleep';
 const REMINDER_MINUTES_BEFORE = 30;
 
@@ -11,13 +13,24 @@ export function isNotificationsSupported(): boolean {
 
 if (isNotificationsSupported()) {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-      shouldShowBanner: true,
-      shouldShowList: true,
-    }),
+    handleNotification: async (notification) => {
+      if (isHouseholdSyncPushData(notification.request.content.data)) {
+        return {
+          shouldShowAlert: false,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+          shouldShowBanner: false,
+          shouldShowList: false,
+        };
+      }
+      return {
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+        shouldShowBanner: true,
+        shouldShowList: true,
+      };
+    },
   });
 }
 

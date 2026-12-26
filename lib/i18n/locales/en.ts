@@ -96,6 +96,11 @@ export const en = {
     sleepContextWakeManner: 'Woke up',
     sleepContextWakeMood: 'Mood on waking',
     sleepContextDone: 'Save',
+    pendingContextTitle: 'Add notes for the last sleep?',
+    pendingContextBody:
+      'You ended from the widget or Watch. Optional settle and wake details help History.',
+    pendingContextAdd: 'Add notes',
+    pendingContextSkip: 'Not now',
     ageLabel: '{{age}}',
   },
   sleepOnset: {
@@ -564,6 +569,16 @@ export const en = {
   settings: {
     title: 'Settings',
     subtitle: 'Language, updates, cloud sync, and data',
+    sleepPromptsTitle: 'Sleep prompts',
+    sleepPromptsHint:
+      'Optional notes after a nap ends. Widget and Watch stay one-tap — prompts only appear in the app.',
+    askSleepContext: 'Ask how sleep went after ending (in app)',
+    askNapExtension: 'Ask how the nap ended (extension)',
+    promptPendingSleepContext: 'Remind me after ending from widget or Watch',
+    homeDisplayTitle: 'Home display',
+    showDayContextChips: 'Day context tags',
+    showCalmNudges: 'Calm-window nudges',
+    showSleepPrediction: 'Next-sleep prediction (Home + widget)',
   },
   legal: {
     sectionTitle: 'Legal & support',

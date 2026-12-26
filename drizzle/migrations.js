@@ -20,6 +20,7 @@ import m0015 from './0015_pending_sync_deletes.sql';
 import m0016 from './0016_sleep_context.sql';
 import m0017 from './0017_sleep_settle.sql';
 import m0018 from './0018_onboarding.sql';
+import m0019 from './0019_product_prefs.sql';
 
 export default {
   journal,
@@ -43,5 +44,6 @@ export default {
     m0016,
     m0017,
     m0018,
+    m0019,
   },
 };

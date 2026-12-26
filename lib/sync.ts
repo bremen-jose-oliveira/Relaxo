@@ -43,6 +43,11 @@ import {
   shouldKeepLocalEndOverRemoteOpen,
   shouldKeepLocalOverRemote,
 } from '@/lib/syncDiff';
+import {
+  householdRealtimeRowId,
+  isSoftDeletedRemoteRow,
+  type HouseholdRealtimeChange,
+} from '@/lib/realtimePayload';
 import type {
   Baby,
   BathEvent,
@@ -114,8 +119,20 @@ export type SyncResult = {
   pulled?: number;
 };
 
-/** Serialize all sync callers (Settings, autoSync, widget drain). */
+/** Serialize all sync callers (Settings, autoSync, widget drain, Realtime apply). */
 let syncHouseholdChain: Promise<unknown> = Promise.resolve();
+/** Last full-pull remote payloads — used so Realtime apply respects unpushed local edits. */
+let lastRemoteSnapshots = new Map<string, Record<string, unknown>>();
+
+function enqueueSyncWork<T>(fn: () => Promise<T>): Promise<T> {
+  const run = syncHouseholdChain.then(fn);
+  // Keep the chain alive even when a run fails so the next caller isn't stuck.
+  syncHouseholdChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 
 /**
  * Full household sync (local-first):
@@ -126,13 +143,19 @@ let syncHouseholdChain: Promise<unknown> = Promise.resolve();
  * This stops a stale open sleep on phone B from overwriting an ended sleep from phone A.
  */
 export async function syncHouseholdData(): Promise<SyncResult> {
-  const run = syncHouseholdChain.then(() => syncHouseholdDataUnlocked());
-  // Keep the chain alive even when a run fails so the next caller isn't stuck.
-  syncHouseholdChain = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
+  return enqueueSyncWork(() => syncHouseholdDataUnlocked());
+}
+
+export type RealtimeApplyResult = {
+  applied: number;
+  needsHeal: boolean;
+};
+
+/** Apply one Realtime row into SQLite with the same merge rules as a full pull. */
+export async function applyHouseholdRealtimeChange(
+  change: HouseholdRealtimeChange
+): Promise<RealtimeApplyResult> {
+  return enqueueSyncWork(() => applyHouseholdRealtimeChangeUnlocked(change));
 }
 
 /** Load an existing household for this user. Never creates one. */
@@ -1969,6 +1992,7 @@ async function syncHouseholdDataUnlocked(): Promise<SyncResult> {
     }
 
     await setSyncState({ lastSyncedAt: now, householdId, inviteCode });
+    lastRemoteSnapshots = new Map(remoteSnapshots);
     return { ok: true, householdId, inviteCode, pushed, pulled };
   } catch (err) {
     return {
@@ -1978,7 +2002,350 @@ async function syncHouseholdDataUnlocked(): Promise<SyncResult> {
   }
 }
 
+function isSyncTableName(table: string): table is SyncTable {
+  return table === 'babies' || (EVENT_SYNC_TABLES as string[]).includes(table);
+}
+
+async function localCareRow(
+  table: SyncTable,
+  id: string
+): Promise<Record<string, unknown> | null> {
+  if (table === 'babies') {
+    const baby = await getBaby(id);
+    return baby ? (baby as unknown as Record<string, unknown>) : null;
+  }
+  switch (table) {
+    case 'sleep_events':
+      return getLocalRow(sleepEvents, id);
+    case 'sleep_pauses':
+      return getLocalRow(sleepPauses, id);
+    case 'feeding_events':
+      return getLocalRow(feedingEvents, id);
+    case 'diaper_events':
+      return getLocalRow(diaperEvents, id);
+    case 'bath_events':
+      return getLocalRow(bathEvents, id);
+    case 'wake_events':
+      return getLocalRow(wakeEvents, id);
+    case 'daily_chores':
+      return getLocalRow(dailyChores, id);
+    case 'daily_chore_completions':
+      return getLocalRow(dailyChoreCompletions, id);
+    case 'day_context_tags':
+      return getLocalRow(dayContextTags, id);
+    default:
+      return null;
+  }
+}
+
+function localSnapshotPayload(
+  table: SyncTable,
+  local: Record<string, unknown>,
+  householdId: string
+): Record<string, unknown> | null {
+  switch (table) {
+    case 'babies':
+      return babyPayload(local as unknown as Baby, householdId);
+    case 'sleep_events':
+      return sleepLocalPayload(local, householdId);
+    case 'sleep_pauses':
+      return {
+        id: String(local.id),
+        household_id: householdId,
+        sleep_event_id: String(local.sleepEventId),
+        start_time: String(local.startTime),
+        end_time: local.endTime ? String(local.endTime) : null,
+      };
+    case 'feeding_events':
+      return feedingLocalPayload(local, householdId);
+    case 'diaper_events':
+      return {
+        id: String(local.id),
+        household_id: householdId,
+        baby_id: String(local.babyId),
+        diaper_type: local.diaperType,
+        time: String(local.time),
+        notes: local.notes ?? null,
+      };
+    case 'bath_events':
+      return {
+        id: String(local.id),
+        household_id: householdId,
+        baby_id: String(local.babyId),
+        time: String(local.time),
+        notes: local.notes ?? null,
+      };
+    case 'wake_events':
+      return {
+        id: String(local.id),
+        household_id: householdId,
+        baby_id: String(local.babyId),
+        time: String(local.time),
+        end_time: local.endTime ? String(local.endTime) : null,
+        wake_type: local.wakeType,
+        notes: local.notes ?? null,
+      };
+    case 'daily_chores':
+      return {
+        id: String(local.id),
+        household_id: householdId,
+        baby_id: String(local.babyId),
+        title: String(local.title),
+        sort_order: Number(local.sortOrder) || 0,
+        created_at: String(local.createdAt),
+        recurrence: local.recurrence ?? 'daily',
+        reminder_minutes:
+          typeof local.reminderMinutes === 'number' ? local.reminderMinutes : null,
+      };
+    case 'daily_chore_completions':
+      return {
+        id: String(local.id),
+        household_id: householdId,
+        chore_id: String(local.choreId),
+        date_key: String(local.dateKey),
+        completed_at: String(local.completedAt),
+      };
+    case 'day_context_tags':
+      return {
+        id: String(local.id),
+        household_id: householdId,
+        baby_id: String(local.babyId),
+        date_key: String(local.dateKey),
+        tag: local.tag,
+      };
+    default:
+      return null;
+  }
+}
+
+function remoteSnapshotPayload(
+  table: SyncTable,
+  row: Record<string, unknown>,
+  householdId: string
+): Record<string, unknown> {
+  switch (table) {
+    case 'babies':
+      return babyPayload(row, householdId);
+    case 'sleep_events':
+      return sleepRemotePayload(row, householdId);
+    case 'sleep_pauses':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        sleep_event_id: String(row.sleep_event_id),
+        start_time: String(row.start_time),
+        end_time: row.end_time ? String(row.end_time) : null,
+      };
+    case 'feeding_events':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        baby_id: String(row.baby_id),
+        feed_type: row.feed_type,
+        start_time: String(row.start_time),
+        end_time: row.end_time ? String(row.end_time) : null,
+        side: row.side ?? null,
+        amount: row.amount ?? null,
+        unit: row.unit ?? null,
+        notes: row.notes ?? null,
+      };
+    case 'diaper_events':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        baby_id: String(row.baby_id),
+        diaper_type: row.diaper_type,
+        time: String(row.time),
+        notes: row.notes ?? null,
+      };
+    case 'bath_events':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        baby_id: String(row.baby_id),
+        time: String(row.time),
+        notes: row.notes ?? null,
+      };
+    case 'wake_events':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        baby_id: String(row.baby_id),
+        time: String(row.time),
+        end_time: row.end_time ? String(row.end_time) : null,
+        wake_type: row.wake_type ?? 'morning',
+        notes: row.notes ?? null,
+      };
+    case 'daily_chores':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        baby_id: String(row.baby_id),
+        title: String(row.title),
+        sort_order: Number(row.sort_order) || 0,
+        created_at: String(row.created_at),
+        recurrence: row.recurrence ?? 'daily',
+        reminder_minutes:
+          typeof row.reminder_minutes === 'number' ? row.reminder_minutes : null,
+      };
+    case 'daily_chore_completions':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        chore_id: String(row.chore_id),
+        date_key: String(row.date_key),
+        completed_at: String(row.completed_at),
+      };
+    case 'day_context_tags':
+      return {
+        id: String(row.id),
+        household_id: householdId,
+        baby_id: String(row.baby_id),
+        date_key: String(row.date_key),
+        tag: row.tag,
+      };
+  }
+}
+
+async function realtimeParentMissing(
+  table: SyncTable,
+  row: Record<string, unknown>
+): Promise<boolean> {
+  if (table === 'babies') return false;
+  if (table === 'sleep_pauses') {
+    const sleepId = row.sleep_event_id ? String(row.sleep_event_id) : '';
+    return !sleepId || (await getLocalRow(sleepEvents, sleepId)) == null;
+  }
+  if (table === 'daily_chore_completions') {
+    const choreId = row.chore_id ? String(row.chore_id) : '';
+    return !choreId || (await getLocalRow(dailyChores, choreId)) == null;
+  }
+  const babyId = row.baby_id ? String(row.baby_id) : '';
+  if (!babyId) return true;
+  return (await getBaby(babyId)) == null;
+}
+
+async function shouldKeepUnpushedLocalForRealtime(
+  table: SyncTable,
+  id: string,
+  remoteRow: Record<string, unknown>,
+  householdId: string,
+  lastSyncedAt: string | null
+): Promise<boolean> {
+  if (lastRemoteSnapshots.has(snapKey(table, id))) return false;
+  const local = await localCareRow(table, id);
+  if (!local) return false;
+  const localPayload = localSnapshotPayload(table, local, householdId);
+  if (!localPayload) return false;
+  const remotePayload = remoteSnapshotPayload(table, remoteRow, householdId);
+  return shouldKeepLocalOverRemote({
+    hasLocal: true,
+    localDiffersFromRemote: !payloadsEqual(localPayload, remotePayload),
+    remoteUpdatedAt: remoteRow.updated_at ? String(remoteRow.updated_at) : null,
+    lastSyncedAt,
+  });
+}
+
+async function applyHouseholdRealtimeChangeUnlocked(
+  change: HouseholdRealtimeChange
+): Promise<RealtimeApplyResult> {
+  if (!isSyncTableName(change.table)) {
+    return { applied: 0, needsHeal: true };
+  }
+
+  const syncState = await getSyncState();
+  const householdId = syncState.householdId;
+  if (!householdId) return { applied: 0, needsHeal: true };
+
+  const id = householdRealtimeRowId(change);
+  if (!id) return { applied: 0, needsHeal: true };
+
+  const incoming = change.newRow ?? change.oldRow;
+  if (incoming?.household_id && String(incoming.household_id) !== householdId) {
+    return { applied: 0, needsHeal: false };
+  }
+
+  try {
+    if (change.eventType === 'DELETE' || isSoftDeletedRemoteRow(change.newRow)) {
+      if (!(await localRowExists(change.table, id))) {
+        return { applied: 0, needsHeal: false };
+      }
+      await hardDeleteLocal(change.table, id);
+      lastRemoteSnapshots.delete(snapKey(change.table, id));
+      return { applied: 1, needsHeal: false };
+    }
+
+    const row = change.newRow;
+    if (!row) return { applied: 0, needsHeal: true };
+
+    if (await realtimeParentMissing(change.table, row)) {
+      return { applied: 0, needsHeal: true };
+    }
+
+    const lastSyncedAt = syncState.lastSyncedAt;
+    if (
+      await shouldKeepUnpushedLocalForRealtime(
+        change.table,
+        id,
+        row,
+        householdId,
+        lastSyncedAt
+      )
+    ) {
+      return { applied: 0, needsHeal: false };
+    }
+
+    const snapshots = lastRemoteSnapshots;
+    let applied = 0;
+    switch (change.table) {
+      case 'babies':
+        applied = await applyRemoteBabies([row]);
+        break;
+      case 'sleep_events':
+        applied = await applyRemoteSleep([row], householdId, snapshots, lastSyncedAt);
+        break;
+      case 'sleep_pauses':
+        applied = await applyRemotePauses([row], householdId, snapshots, lastSyncedAt);
+        break;
+      case 'feeding_events':
+        applied = await applyRemoteFeedings([row], householdId, snapshots, lastSyncedAt);
+        break;
+      case 'diaper_events':
+        applied = await applyRemoteDiapers([row], householdId, snapshots, lastSyncedAt);
+        break;
+      case 'bath_events':
+        applied = await applyRemoteBaths([row], householdId, snapshots, lastSyncedAt);
+        break;
+      case 'wake_events':
+        applied = await applyRemoteWakes([row], householdId, snapshots, lastSyncedAt);
+        break;
+      case 'daily_chores':
+        applied = await applyRemoteChores([row]);
+        break;
+      case 'daily_chore_completions':
+        applied = await applyRemoteChoreCompletions([row]);
+        break;
+      case 'day_context_tags':
+        applied = await applyRemoteTags([row]);
+        break;
+    }
+
+    const localAfter = await localCareRow(change.table, id);
+    const localPayload = localAfter
+      ? localSnapshotPayload(change.table, localAfter, householdId)
+      : null;
+    const remotePayload = remoteSnapshotPayload(change.table, row, householdId);
+    if (localPayload && payloadsEqual(localPayload, remotePayload)) {
+      lastRemoteSnapshots.set(snapKey(change.table, id), remotePayload);
+    }
+    return { applied, needsHeal: false };
+  } catch {
+    return { applied: 0, needsHeal: true };
+  }
+}
+
 export async function disconnectCloudSync(): Promise<void> {
+  lastRemoteSnapshots = new Map();
   await clearSyncState();
 }
 
